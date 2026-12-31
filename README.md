@@ -7,7 +7,8 @@ PC reads them. Pair it once; after that it connects by itself.
 
 1. Copy the APK to the phone and open it. Android asks to allow installing from this source.
 2. On the PC, open Bitaqa Desk → Scan. Point the phone at the QR code.
-3. Take the front, then the back. Press **Check and save** to compare each line with the card, correct it and save the
+3. Take the front, then the back. Each photo is shown first: **Use photo** sends it to the PC, **Retake** throws it away. A photo
+   that was already sent can be taken again by tapping it at the bottom. Press **Check and save** to compare each line with the card, correct it and save the
    customer from the phone, or do it on the PC. The phone gets ready for the next customer by itself.
 
 The label at the top left shows whether the PC is there. If the PC is off or locked, keep taking photos: they wait on the
@@ -16,8 +17,9 @@ phone and go when it is back. No Wi-Fi? Plug in the cable and run `usb-phone.bat
 **Settings** (the wheel at the top right):
 
 - *Card outline on the camera*: without it, the whole picture is sent and the PC finds the card on it.
-- *Document scanner*: Google's scanner takes the photo, finds the edges and cuts the card out. Only the corners can be
-  changed by hand. The app then makes the contrast clearer.
+- *Document scanner*: Google's scanner opens when you press the button, takes the photo, finds the edges and cuts the card
+  out. Until then the app's own camera shows the picture. Only the corners can be changed by hand. The app then makes the
+  contrast clearer.
 
 Bitaqa Desk on the PC must be the version from December 2026 or newer. An older one is told apart by its QR code. If it can't
 let the phone check the lines yet, the app only takes photos.
@@ -44,6 +46,7 @@ let the phone check the lines yet, the app only takes photos.
 | `lib/link.dart` | pairing, finding the PC, sending |
 | `lib/cards.dart` | which photo comes next, the queue |
 | `lib/eye.dart`, `lib/scanner.dart` | the camera, and Google's document scanner |
+| `lib/look_screen.dart` | the photo just taken: use it or take it again |
 | `lib/review.dart`, `lib/check_screen.dart` | the lines the PC read, and the screen to correct them |
 | `lib/settings.dart` | what is chosen in Settings |
 | `lib/scan_screen.dart`, `lib/pair_screen.dart`, `lib/sheets.dart` | the other screens |

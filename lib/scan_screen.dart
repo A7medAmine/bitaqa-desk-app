@@ -12,6 +12,7 @@ import 'check_screen.dart';
 import 'eye.dart';
 import 'icons.dart';
 import 'link.dart';
+import 'look_screen.dart';
 import 'native.dart';
 import 'pair_screen.dart';
 import 'scanner.dart';
@@ -41,7 +42,9 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   ({Uint8List thumb, Rect from, Rect to, Side side})? _flying;
   String? _problem;
   Offset? _focus;
-  bool _scanning = false, _away = false;
+
+  /// [_busy]: from the button until the photo is used or thrown away. [_scanning]: Google's scanner has the camera.
+  bool _busy = false, _scanning = false, _away = false;
 
   Cards get _cards => widget.cards;
   Settings get _settings => widget.settings;
@@ -50,7 +53,6 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _cards.addListener(_zoom);
-    _settings.addListener(_camera);
     _zoom();
     _camera();
   }
@@ -58,15 +60,15 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   @override
   void dispose() {
     _cards.removeListener(_zoom);
-    _settings.removeListener(_camera);
     _fly.dispose();
     _blink.dispose();
     _eye.dispose();
     super.dispose();
   }
 
-  /// The document scanner has its own camera, and only one can be open.
-  void _camera() => _settings.scanner || _away ? _eye.rest() : _eye.wake();
+  /// Only one camera can be open: ours makes room for another screen, and for the document scanner while it is in front.
+  /// The scanner also works without our camera, so then nobody is asked again to allow it.
+  void _camera() => _away || _scanning ? _eye.rest() : _eye.wake(ask: !_settings.scanner);
 
   /// Another screen in front of this one.
   Future<void> _visit(Widget screen) async {
@@ -81,22 +83,28 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   Future<void> _check(Scan scan) => _visit(CheckScreen(link: widget.link, cards: _cards, scan: scan));
 
   Future<void> _scan(Rect from) async {
-    final side = _cards.step;
-    if (side == null || _scanning) return;
+    final side = _cards.step, who = _cards.now;
+    if (side == null || _busy) return;
     setState(() {
       _problem = null;
-      _scanning = true;
+      _busy = _scanning = true;
     });
     try {
-      await _eye.rest();
-      final shot = await scan(card: side != Side.receipt);
-      if (shot != null && mounted) await _taken(side, shot, from);
+      final (Uint8List, Uint8List)? shot;
+      try {
+        await _eye.rest();
+        shot = await scan(card: side != Side.receipt);
+      } finally {
+        _scanning = false;
+        if (mounted) _camera();
+      }
+      if (shot != null && mounted) await _taken(who, side, shot, from);
     } on NoScanner {
       _problem = 'The document scanner does not open. Check the internet once, or turn it off in Settings.';
     } on PlatformException catch (_) {
       _problem = 'The photo failed. Try again.';
     } finally {
-      _scanning = false;
+      _busy = false;
       if (mounted) setState(() {});
     }
   }
@@ -110,22 +118,35 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _shoot(Rect window, Size screen, {required double more}) async {
-    final side = _cards.step;
-    if (side == null || _eye.busy) return;
-    setState(() => _problem = null);
+    final side = _cards.step, who = _cards.now;
+    if (side == null || _busy) return;
+    setState(() {
+      _problem = null;
+      _busy = true;
+    });
     unawaited(HapticFeedback.lightImpact());
     unawaited(_blink.forward(from: 0));
     try {
       // A little more than the window: a card held slightly outside it is still whole.
       final shot = await _eye.shoot(window.inflate(window.width * more), screen);
-      if (shot != null && mounted) await _taken(side, shot, window);
+      if (shot != null && mounted) await _taken(who, side, shot, window);
     } on Exception catch (_) {
-      if (mounted) setState(() => _problem = 'The photo failed. Try again.');
+      _problem = 'The photo failed. Try again.';
+    } finally {
+      _busy = false;
+      if (mounted) setState(() {});
     }
   }
 
-  Future<void> _taken(Side side, (Uint8List, Uint8List) shot, Rect from) async {
+  /// Nothing goes to the PC before the person has seen the photo and wants it.
+  Future<void> _taken(Scan who, Side side, (Uint8List, Uint8List) shot, Rect from) async {
     final (photo, thumb) = shot;
+    if (!await look(context, side, photo) || !mounted) return;
+    if (_cards.now != who) {
+      // Saved or deleted on the PC meanwhile. This photo must not end up with the next customer.
+      setState(() => _problem = 'The PC finished that customer. This photo was not sent.');
+      return;
+    }
     final slot = _slots[side]!.currentContext?.findRenderObject() as RenderBox?;
     final still = MediaQuery.disableAnimationsOf(context);
     await precacheImage(MemoryImage(thumb), context);
@@ -138,9 +159,12 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _gallery(Rect window) async {
-    final side = _cards.step, picker = ImagePicker();
-    if (side == null) return;
-    setState(() => _problem = null);
+    final side = _cards.step, who = _cards.now, picker = ImagePicker();
+    if (side == null || _busy) return;
+    setState(() {
+      _problem = null;
+      _busy = true;
+    });
     try {
       final both = side == Side.front && _cards.now.shots.isEmpty;
       final files =
@@ -149,10 +173,13 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
               : [await picker.pickImage(source: ImageSource.gallery, requestFullMetadata: false)].nonNulls.toList();
       for (final (i, f) in files.take(2).indexed) {
         final shot = await Native.photo(f.path);
-        if (mounted) await _taken(i == 0 ? side : Side.back, shot, window);
+        if (mounted) await _taken(who, i == 0 ? side : Side.back, shot, window);
       }
     } on PlatformException catch (e) {
-      if (mounted) setState(() => _problem = e.message ?? 'That photo can not be opened.');
+      _problem = e.message ?? 'That photo can not be opened.';
+    } finally {
+      _busy = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -196,12 +223,13 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
     final shape = step == Side.receipt ? .72 : cardShape, w = min(room.width, room.height * shape);
     final window = Rect.fromCenter(center: room.center, width: w, height: w / shape), radius = step == Side.receipt ? 10.0 : w * .037;
 
-    // Without the outline, everything above the tray is the photo, and the words need a dark ground of their own.
-    final scanner = _settings.scanner, plain = !_settings.outline && !scanner && step != null;
+    // Without the outline, everything above the tray is the photo, and the words need a dark ground of their own. The
+    // document scanner finds the card by itself, so it needs no outline either.
+    final scanner = _settings.scanner, plain = (scanner || !_settings.outline) && step != null;
     final area = plain ? Rect.fromLTRB(0, 0, size.width, size.height - tray + 22) : null;
 
     var (title, hint) = step == null ? ('', '') : _ask(step);
-    if (scanner && step != null) hint = 'Press the button, the edges are found by themselves';
+    if (scanner && step != null) hint = _scanning ? 'One moment…' : 'Press the button, the edges are found by themselves';
     final failed = shot?.way == Way.failed, trouble = _problem ?? (failed ? shot!.problem : null);
 
     return TweenAnimationBuilder<Rect?>(
@@ -233,14 +261,14 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (step != null && !scanner) ClipRRect(borderRadius: BorderRadius.circular(radius), child: EyeProblem(_eye)),
+                    if (step != null) ClipRRect(borderRadius: BorderRadius.circular(radius), child: EyeProblem(_eye)),
                     IgnorePointer(
                       ignoring: step != null,
                       child: Flip(
                         child:
                             step == null
                                 ? _Result(now, widget.link, radius, key: const ValueKey('result'))
-                                : plain || _eye.problem != null && !scanner
+                                : plain || _eye.problem != null
                                 ? SizedBox(key: ValueKey('none$step'))
                                 : CustomPaint(key: ValueKey(step), painter: Ghost(step, radius: radius, alarm: failed)),
                       ),
@@ -330,7 +358,13 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
                 ],
               ),
             ),
-            Positioned(left: 0, right: 0, bottom: 0, height: tray, child: _tray(context, step, area ?? hole, size, slot, low, plain)),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: tray,
+              child: _tray(context, step, scanner ? hole : area ?? hole, size, slot, low, plain),
+            ),
             if (_flying case final f?)
               AnimatedBuilder(
                 animation: _fly,
@@ -352,7 +386,7 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   }
 
   Widget _tray(BuildContext context, Side? step, Rect window, Size size, double slot, double low, bool plain) {
-    final scanner = _settings.scanner, busy = _eye.busy || _scanning;
+    final scanner = _settings.scanner;
     final now = _cards.now, sides = _cards.paper ? const [Side.receipt] : const [Side.front, Side.back];
     final waiting = step == Side.back && now.shots[Side.front] != null && now.shots[Side.back] == null;
     return Container(
@@ -417,7 +451,7 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
                                     : _eye.cam == null
                                     ? null
                                     : () => _shoot(window, size, more: plain ? 0 : .07),
-                            busy: busy,
+                            busy: _busy,
                           ),
                           _Round('image-plus', 'Choose a photo', onTap: () => _gallery(window)),
                         ],

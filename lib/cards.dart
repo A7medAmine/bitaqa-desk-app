@@ -94,6 +94,8 @@ class Cards extends ChangeNotifier {
 
   /// Tap on a side: take it now, or again. Tap once more: leave it.
   void again(Side side) {
+    _turn?.cancel(); // not on to the next customer while someone takes a photo of this one
+    _turn = null;
     _again = _again == side ? null : side;
     notifyListeners();
   }

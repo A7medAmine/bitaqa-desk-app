@@ -127,7 +127,7 @@ Future<void> showSettings(BuildContext context, Settings settings) => showModalB
               ),
               _Switch(
                 'Document scanner',
-                "Google's scanner finds the edges and cuts the card out, then the contrast is made clearer. "
+                "Google's scanner opens when you press the button. It finds the edges and cuts the card out, then the contrast is made clearer. "
                     'It needs Google Play services, and the internet the first time.',
                 settings.scanner,
                 (on) => settings.scanner = on,

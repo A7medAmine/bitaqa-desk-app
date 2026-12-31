@@ -22,6 +22,14 @@ class Eye extends ChangeNotifier with WidgetsBindingObserver {
   /// if the old one let go later, it would take the new one's picture with it.
   static Future<void> _turn = Future.value();
   static Eye? _holder;
+
+  /// Every test has a clock of its own, and the next test would wait for the last one's.
+  @visibleForTesting
+  static void reset() {
+    _turn = Future.value();
+    _holder = null;
+  }
+
   CameraController? _cam;
   bool _wanted = false, _gone = false, _resting = false, torch = false, busy = false;
   double _zoom = 1;
@@ -43,9 +51,9 @@ class Eye extends ChangeNotifier with WidgetsBindingObserver {
     return _close();
   }
 
-  void wake() {
+  void wake({bool ask = true}) {
     _resting = false;
-    open();
+    open(ask: ask);
   }
 
   /// Closing Android's question about the camera also counts as coming back to the app. [ask] false: a person who just
