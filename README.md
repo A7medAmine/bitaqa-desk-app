@@ -5,7 +5,7 @@ PC reads them. Pair it once; after that it connects by itself.
 
 ## Use
 
-1. Copy the APK to the phone and open it. Android asks to allow installing from this source.
+1. Get the APK from [Releases](https://github.com/A7medAmine/bitaqa-desk-app/releases/latest) on the phone and open it. Android asks to allow installing from this source.
 2. On the PC, open Bitaqa Desk → Scan. Point the phone at the QR code.
 3. Take the front, then the back. Each photo is shown first: **Use photo** sends it to the PC, **Retake** throws it away. A photo
    that was already sent can be taken again by tapping it at the bottom. Press **Check and save** to compare each line with the card, correct it and save the
@@ -56,6 +56,20 @@ let the phone check the lines yet, the app only takes photos.
 reading. Its `install.bat` must have been run once.
 
 `flutter build apk --release --target-platform android-arm,android-arm64` makes the APK.
+
+## Release
+
+GitHub tests and builds every push to `main` and every pull request (`.github/workflows/release.yml`). To publish a version,
+raise both numbers of `version:` in `pubspec.yaml` (`1.1.0+2`), push that to `main`, then push a tag with the same version. The
+text of the tag becomes the notes of the release:
+
+```
+git tag -a v1.1.0 -m "What is new"
+git push origin v1.1.0
+```
+
+The signing key is in two secrets of the repository: `KEYSTORE_BASE64` is `android/bitaqa.jks` in base64, `KEY_PROPERTIES` is the
+text of `android/key.properties`.
 
 **Keep `android/bitaqa.jks` and `android/key.properties` somewhere safe.** They sign the app and are not in git. Without
 them a new version can't be installed over the old one.
